@@ -1,0 +1,49 @@
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn import datasets
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import SVC
+from sklearn.metrics import  accuracy_score, confusion_matrix
+
+#Load dataset
+digits=datasets.load_digits()
+X=digits.images
+Y=digits.target
+
+#Flatten the images to 1D array
+n_samples=len(X)
+X=X.reshape((n_samples,-1))
+
+#Split the dataset
+X_train,X_test,Y_train,Y_test=train_test_split(X,Y,test_size=0.2,random_state=42)
+
+#Normalize the data
+scaler=StandardScaler()
+X_train=scaler.fit_transform(X_train)
+X_test=scaler.transform(X_test)
+
+#Initialize SVM
+svm_classifier=SVC(kernel='rbf',gamma=0.05,C=1)
+
+#Train the classifier
+svm_classifier.fit(X_train,Y_train)
+
+#Make predictions
+Y_pred=svm_classifier.predict(X_test)
+
+#Calculate Accuracy
+accuracy=accuracy_score(Y_test,Y_pred)
+print("Accuracy:",accuracy)
+
+#Confusion Matrix
+cm=confusion_matrix(Y_test,Y_pred)
+
+#Plot Confusion matrix
+plt.figure(figsize=(8,6))
+sns.heatmap(cm,annot=True,fmt='d',cmap='Blues',xticklabels=digits.target_names,yticklabels=digits.target_names)
+plt.xlabel('Predicted Labels')
+plt.ylabel('True')
+plt.title('Confusion Matrix')
+plt.show()

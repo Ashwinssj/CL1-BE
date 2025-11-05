@@ -1,0 +1,208 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+import datetime as dt
+from sklearn.model_selection import train_test_split, cross_val_score, GridSearchCV, KFold
+from sklearn.linear_model import LinearRegression, RidgeCV, LassoCV, Ridge, Lasso
+from sklearn.metrics import r2_score, mean_squared_error, mean_absolute_error
+from sklearn.preprocessing import StandardScaler, PolynomialFeatures
+from sklearn.pipeline import Pipeline
+from scipy import stats
+
+# ========== Load data ==========
+# Put the CSV path here; in Colab you can mount drive or upload
+df = pd.read_csv('Desktop/ML/2A/uber.csv')   # change filename if needed
+
+# Quick peek
+print("Rows, columns:", df.shape)
+print(df.columns)
+df.head()
+
+# ========== Basic cleaning ==========
+# Typical columns in this Kaggle dataset include:
+# ['key','fare_amount','pickup_datetime','pickup_longitude','pickup_latitude',
+#  'dropoff_longitude','dropoff_latitude','passenger_count']
+# If column names differ, adapt below.
+
+# Drop rows with missing fare or coordinates
+df = df.dropna(subset=['fare_amount', 'pickup_latitude', 'pickup_longitude',
+                       'dropoff_latitude', 'dropoff_longitude'])
+
+# Remove obvious non-positive fares
+df = df[df['fare_amount'] > 0]
+
+# Convert pickup_datetime to datetime
+if 'pickup_datetime' in df.columns:
+    df['pickup_datetime'] = pd.to_datetime(df['pickup_datetime'], errors='coerce')
+    # drop rows with unparsable datetimes
+    df = df.dropna(subset=['pickup_datetime'])
+
+# Ensure passenger_count sensible
+if 'passenger_count' in df.columns:
+    df = df[(df['passenger_count'] > 0) & (df['passenger_count'] <= 8)]
+
+# ========== Feature engineering ==========
+# Haversine distance function
+def haversine_vec(lat1, lon1, lat2, lon2):
+    # all args in degrees
+    R = 6371.0  # km
+    lat1, lon1, lat2, lon2 = map(np.radians, (lat1, lon1, lat2, lon2))
+    dlat = lat2 - lat1
+    dlon = lon2 - lon1
+    a = np.sin(dlat/2.0)**2 + np.cos(lat1) * np.cos(lat2) * np.sin(dlon/2.0)**2
+    c = 2 * np.arcsin(np.sqrt(a))
+    return R * c
+
+df['distance_km'] = haversine_vec(df['pickup_latitude'].values,
+                                  df['pickup_longitude'].values,
+                                  df['dropoff_latitude'].values,
+                                  df['dropoff_longitude'].values)
+
+# Extract time features
+if 'pickup_datetime' in df.columns:
+    dt_index = df['pickup_datetime']
+    df['hour'] = dt_index.dt.hour
+    df['weekday'] = dt_index.dt.weekday
+    df['month'] = dt_index.dt.month
+    df['is_weekend'] = dt_index.dt.weekday >= 5
+
+# Remove zero-distance but non-zero fares (or keep depending on data)
+# often there are many zero-distance rides (bad GPS)
+df = df[df['distance_km'] > 0]
+
+# Optionally create distance^2 or log-distance
+df['log_distance'] = np.log1p(df['distance_km'])
+
+# ========== Outlier detection ==========
+# 1) IQR method on fare_amount and distance_km
+def iqr_filter(series, low_q=0.25, high_q=0.75, k=1.5):
+    q1 = series.quantile(low_q)
+    q3 = series.quantile(high_q)
+    iqr = q3 - q1
+    lower = q1 - k * iqr
+    upper = q3 + k * iqr
+    return lower, upper
+
+f_lower, f_upper = iqr_filter(df['fare_amount'])
+d_lower, d_upper = iqr_filter(df['distance_km'])
+
+print("Fare IQR bounds:", f_lower, f_upper)
+print("Distance IQR bounds:", d_lower, d_upper)
+
+# Flag outliers
+df['fare_outlier_iqr'] = (df['fare_amount'] < f_lower) | (df['fare_amount'] > f_upper)
+df['dist_outlier_iqr'] = (df['distance_km'] < d_lower) | (df['distance_km'] > d_upper)
+
+# 2) Z-score method for fare
+df['fare_z'] = np.abs(stats.zscore(df['fare_amount']))
+df['fare_outlier_zscore'] = df['fare_z'] > 3
+
+# Summary counts
+print("IQR fare outliers:", df['fare_outlier_iqr'].sum())
+print("Z-score fare outliers:", df['fare_outlier_zscore'].sum())
+
+# Option: remove extreme outliers before modelling
+clean_df = df[ (~df['fare_outlier_iqr']) & (~df['fare_outlier_zscore']) ]
+
+print("After removing outliers:", clean_df.shape)
+
+# ========== Correlation ==========
+# Choose numeric columns for correlation
+corr_cols = ['fare_amount', 'distance_km', 'log_distance', 'passenger_count', 'hour', 'weekday', 'month']
+corr_cols = [c for c in corr_cols if c in clean_df.columns]
+corr_matrix = clean_df[corr_cols].corr()
+plt.figure(figsize=(8,6))
+sns.heatmap(corr_matrix, annot=True, fmt='.2f', cmap='RdBu_r')
+plt.title('Correlation matrix')
+plt.show()
+
+# Look specifically at correlation to target
+print("Correlation with fare_amount:\n", corr_matrix['fare_amount'].sort_values(ascending=False))
+
+# ========== Feature set and target ==========
+features = ['distance_km', 'log_distance']
+if 'passenger_count' in clean_df.columns:
+    features.append('passenger_count')
+if 'hour' in clean_df.columns:
+    features.append('hour')
+if 'weekday' in clean_df.columns:
+    features.append('weekday')
+# add more features if useful
+
+X = clean_df[features].copy()
+y = clean_df['fare_amount'].copy()
+
+# Split
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+# Scale numeric features
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
+
+# ========== Models: Linear, RidgeCV, LassoCV ==========
+# Linear Regression
+lr = LinearRegression()
+lr.fit(X_train_scaled, y_train)
+y_pred_lr = lr.predict(X_test_scaled)
+
+# Ridge with cross-validated alpha
+ridge_alphas = np.logspace(-3, 3, 25)
+ridge_cv = RidgeCV(alphas=ridge_alphas, cv=5, scoring='neg_mean_squared_error')
+ridge_cv.fit(X_train_scaled, y_train)
+y_pred_ridge = ridge_cv.predict(X_test_scaled)
+
+# Lasso with built-in cross-validation
+lasso_cv = LassoCV(alphas=None, cv=5, max_iter=5000, random_state=42)
+lasso_cv.fit(X_train_scaled, y_train)
+y_pred_lasso = lasso_cv.predict(X_test_scaled)
+
+# ========== Evaluation function ==========
+def evaluate(y_true, y_pred, name='Model'):
+    r2 = r2_score(y_true, y_pred)
+    rmse = np.sqrt(mean_squared_error(y_true, y_pred))
+    mae = mean_absolute_error(y_true, y_pred)
+    print(f"{name} --> R2: {r2:.4f}, RMSE: {rmse:.4f}, MAE: {mae:.4f}")
+    return {'model': name, 'r2': r2, 'rmse': rmse, 'mae': mae}
+
+results = []
+results.append(evaluate(y_test, y_pred_lr, 'LinearRegression'))
+results.append(evaluate(y_test, y_pred_ridge, f'Ridge (alpha={ridge_cv.alpha_:.4f})'))
+results.append(evaluate(y_test, y_pred_lasso, f'Lasso (alpha={lasso_cv.alpha_:.6f})'))
+
+# ========== Cross-validated RMSE comparison ==========
+cv = KFold(n_splits=5, shuffle=True, random_state=42)
+for name, model in [('Linear', LinearRegression()), ('Ridge', Ridge(alpha=ridge_cv.alpha_)), ('Lasso', Lasso(alpha=lasso_cv.alpha_))]:
+    neg_mse = cross_val_score(model, scaler.transform(X), y, scoring='neg_mean_squared_error', cv=cv, n_jobs=-1)
+    rmse_cv = np.sqrt(-neg_mse)
+    print(f"{name} CV RMSE: mean={rmse_cv.mean():.4f}, std={rmse_cv.std():.4f}")
+
+# ========== Coefficients ==========
+coef_df = pd.DataFrame({
+    'feature': X.columns,
+    'linear_coef': lr.coef_,
+    'ridge_coef': ridge_cv.coef_,
+    'lasso_coef': lasso_cv.coef_
+})
+print(coef_df)
+
+# ========== Residual plot for best model (choose by RMSE) ==========
+# pick best by RMSE
+best = min(results, key=lambda r: r['rmse'])['model']
+print("Best on test RMSE:", best)
+
+# residuals (example: ridge)
+residuals = y_test - y_pred_ridge
+plt.figure(figsize=(8,5))
+plt.scatter(y_pred_ridge, residuals, alpha=0.3)
+plt.hlines(0, xmin=y_pred_ridge.min(), xmax=y_pred_ridge.max(), colors='r')
+plt.xlabel('Predicted fare')
+plt.ylabel('Residuals')
+plt.title('Residuals vs Predicted (Ridge)')
+plt.show()
+
+# ========== Save results table ==========
+results_df = pd.DataFrame(results)
+print(results_df)
+results_df.to_csv('model_comparison_results.csv', index=False)

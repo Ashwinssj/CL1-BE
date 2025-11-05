@@ -1,0 +1,86 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.preprocessing import StandardScaler
+from sklearn.impute import SimpleImputer
+from sklearn.metrics import silhouette_score
+from sklearn.decomposition import PCA
+from pyclustering.cluster.kmedoids import kmedoids
+from pyclustering.utils import calculate_distance_matrix
+
+print("Libraries loaded successfully!")
+
+# Step 1: Load dataset (adjust path if needed)
+df = pd.read_csv("Desktop/ML/4B/CC GENERAL.csv")
+print("Dataset loaded:", df.shape)
+
+# Step 2: Handle missing values
+imputer = SimpleImputer(strategy='mean')
+df_imputed = pd.DataFrame(imputer.fit_transform(df.select_dtypes(include=[np.number])),
+                          columns=df.select_dtypes(include=[np.number]).columns)
+
+# Step 3: Scale features
+scaler = StandardScaler()
+df_scaled = scaler.fit_transform(df_imputed)
+
+# Step 4: Compute distance matrix
+distance_matrix = calculate_distance_matrix(df_scaled)
+
+# Step 5: Determine optimal number of clusters using Silhouette Method
+silhouette_scores = []
+K = range(2, 8)
+print("\nCalculating Silhouette scores...\n")
+
+for k in K:
+    initial_medoids = list(range(k))
+    kmedoids_instance = kmedoids(distance_matrix, initial_medoids, data_type='distance_matrix')
+    kmedoids_instance.process()
+    clusters = kmedoids_instance.get_clusters()
+
+    labels = np.zeros(len(df_scaled))
+    for i, cluster in enumerate(clusters):
+        labels[cluster] = i
+
+    score = silhouette_score(df_scaled, labels)
+    silhouette_scores.append(score)
+    print(f"Silhouette Score for k={k}: {score:.4f}")
+
+# Step 6: Plot Silhouette Scores
+plt.figure(figsize=(8,5))
+plt.plot(K, silhouette_scores, 'bo--')
+plt.title("Silhouette Method for Optimal K")
+plt.xlabel("Number of Clusters (K)")
+plt.ylabel("Silhouette Score")
+plt.grid(True)
+plt.show()
+
+# Step 7: Choose optimal k
+optimal_k = K[np.argmax(silhouette_scores)]
+print(f"\nOptimal number of clusters: {optimal_k}")
+
+# Step 8: Final model
+initial_medoids = list(range(optimal_k))
+final_kmedoids = kmedoids(distance_matrix, initial_medoids, data_type='distance_matrix')
+final_kmedoids.process()
+clusters = final_kmedoids.get_clusters()
+
+labels = np.zeros(len(df_scaled))
+for i, cluster in enumerate(clusters):
+    labels[cluster] = i
+df['Cluster'] = labels.astype(int)
+
+# Step 9: PCA Visualization
+pca = PCA(2)
+reduced = pca.fit_transform(df_scaled)
+plt.figure(figsize=(8,6))
+sns.scatterplot(x=reduced[:,0], y=reduced[:,1], hue=df['Cluster'], palette='Set2', s=50)
+plt.title("K-Medoids Clusters (PCA Visualization)")
+plt.show()
+
+# Step 10: Cluster Summary
+print("\nCluster Summary (means):")
+print(df.groupby('Cluster').mean().head())
+
+print("\nCluster Distribution:")
+print(df['Cluster'].value_counts())

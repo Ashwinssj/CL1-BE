@@ -1,0 +1,74 @@
+import pandas as pd
+import numpy as np
+from scipy import stats
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LinearRegression, Ridge, Lasso, LogisticRegression
+from sklearn.metrics import mean_squared_error, r2_score, accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, confusion_matrix
+import statsmodels.api as sm
+
+# Load dataset
+df = pd.read_csv("Desktop/ML/2B/diabetes.csv")
+print("Dataset loaded successfully!")
+print(df.head())
+
+# --- Univariate Analysis ---
+num = df.select_dtypes(include=[np.number])
+uni = pd.DataFrame({
+    "Mean": num.mean(),
+    "Median": num.median(),
+    "Mode": num.mode().iloc[0],
+    "Variance": num.var(),
+    "StdDev": num.std(),
+    "Skewness": num.skew(),
+    "Kurtosis": num.kurtosis()
+})
+display(uni)
+
+# Frequency of Outcome
+if 'Outcome' in df.columns:
+    print("\\nOutcome Frequency:")
+    print(df['Outcome'].value_counts())
+    print(df['Outcome'].value_counts(normalize=True))
+
+# --- Bivariate Analysis ---
+X_lin = df[['BMI']]
+y_lin = df['Glucose']
+lr = LinearRegression().fit(X_lin, y_lin)
+print("\\nLinear Regression on BMI → Glucose")
+print(f"Coefficient: {lr.coef_[0]:.4f}, Intercept: {lr.intercept_:.4f}")
+
+# Logistic regression
+X = df.drop(columns=['Outcome'])
+y = df['Outcome']
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, random_state=42)
+sc = StandardScaler()
+X_train_s = sc.fit_transform(X_train)
+X_test_s = sc.transform(X_test)
+log = LogisticRegression(max_iter=1000)
+log.fit(X_train_s, y_train)
+y_pred = log.predict(X_test_s)
+print("\\nLogistic Regression (Outcome):")
+print(f"Accuracy: {accuracy_score(y_test, y_pred):.4f}")
+print(f"Precision: {precision_score(y_test, y_pred):.4f}")
+print(f"Recall: {recall_score(y_test, y_pred):.4f}")
+print(f"F1: {f1_score(y_test, y_pred):.4f}")
+print(f"ROC_AUC: {roc_auc_score(y_test, log.predict_proba(X_test_s)[:,1]):.4f}")
+
+# --- Multiple Regression ---
+target = 'Glucose'
+X = df.drop(columns=[target, 'Outcome'])
+y = df[target]
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, random_state=42)
+scaler = StandardScaler()
+X_train_s = scaler.fit_transform(X_train)
+X_test_s = scaler.transform(X_test)
+
+ridge = Ridge(alpha=1.0).fit(X_train_s, y_train)
+lasso = Lasso(alpha=0.1).fit(X_train_s, y_train)
+ols = LinearRegression().fit(X_train_s, y_train)
+
+print("\\nMultiple Regression Results:")
+print(f"OLS R2: {r2_score(y_test, ols.predict(X_test_s)):.4f}")
+print(f"Ridge R2: {r2_score(y_test, ridge.predict(X_test_s)):.4f}")
+print(f"Lasso R2: {r2_score(y_test, lasso.predict(X_test_s)):.4f}")

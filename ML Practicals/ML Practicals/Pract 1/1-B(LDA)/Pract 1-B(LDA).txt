@@ -1,0 +1,66 @@
+# Step 1: Import Libraries
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+from sklearn.metrics import confusion_matrix, accuracy_score, classification_report
+
+# Step 2: Load Dataset
+data = pd.read_csv("Desktop/ML/1B/Iris (1).csv")
+data.head()
+
+# Checking shape and info
+print(data.shape)
+print(data.info())
+print(data.describe())
+print(data['Species'].value_counts())
+
+# Step 4: Features and Target
+X = data.iloc[:, :-1].values  # all columns except 'Species'
+y = data.iloc[:, -1].values   # target column
+
+# Step 5: Train-Test Split
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+# Step 6: Scaling
+sc = StandardScaler()
+X_train = sc.fit_transform(X_train)
+X_test = sc.transform(X_test)
+
+# Step 7: Apply LDA
+lda = LinearDiscriminantAnalysis(n_components=2)
+X_train_lda = lda.fit_transform(X_train, y_train)
+X_test_lda = lda.transform(X_test)
+
+from sklearn.linear_model import LogisticRegression
+
+classifier = LogisticRegression()
+classifier.fit(X_train_lda, y_train)
+
+# Predictions
+y_pred = classifier.predict(X_test_lda)
+
+# Evaluation
+print("Accuracy:", accuracy_score(y_test, y_pred))
+print("\nConfusion Matrix:\n", confusion_matrix(y_test, y_pred))
+print("\nClassification Report:\n", classification_report(y_test, y_pred))
+
+
+# Visualize LDA results
+plt.figure(figsize=(8,6))
+for species, color in zip(np.unique(y_train), ['red', 'green', 'blue']):
+    plt.scatter(
+        X_train_lda[y_train == species, 0],
+        X_train_lda[y_train == species, 1],
+        label=species,
+        alpha=0.7,
+        edgecolors='k',
+        s=80
+    )
+plt.title('LDA Projection of Iris Dataset')
+plt.xlabel('LD1')
+plt.ylabel('LD2')
+plt.legend()
+plt.show()

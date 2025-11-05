@@ -1,0 +1,6 @@
+OrderID,Product,Category,Quantity,Price,OrderDate
+101,Laptop,Electronics,2,700,2023-01-10
+102,Mobile,Electronics,1,300,2023-02-15
+103,Tablet,Electronics,3,200,2023-02-20
+104,Laptop,Electronics,1,750,2023-03-05
+105,Headphones,Accessories,4,50,2023-03-10

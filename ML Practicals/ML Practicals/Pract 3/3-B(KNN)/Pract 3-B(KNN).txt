@@ -1,0 +1,61 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.metrics import  accuracy_score, confusion_matrix, precision_score, recall_score, classification_report
+
+#Load dataset
+df=pd.read_csv('/content/Social_Network_Ads.csv')
+
+print(df.head())
+
+#Select Target and Features
+X=df[['Age','EstimatedSalary']]
+Y=df['Purchased']
+
+#split dataset
+X_train,X_test,Y_train,Y_test=train_test_split(X,Y,test_size=0.2,random_state=42)
+
+#Standardize Features
+scaler=StandardScaler()
+X_train=scaler.fit_transform(X_train)
+X_test=scaler.transform(X_test)
+
+#Initialize the KNN Classifier
+knn=KNeighborsClassifier(n_neighbors=5)
+
+#Train the model
+knn.fit(X_train,Y_train)
+
+#Make predictions
+Y_pred=knn.predict(X_test)
+
+#Confusion Matrix
+cm=confusion_matrix(Y_test,Y_pred)
+
+#Accuracy Score
+accuracy=accuracy_score(Y_test,Y_pred)
+
+#Compute Precision, recall, error_rate
+precision=precision_score(Y_test,Y_pred)
+recall=recall_score(Y_test,Y_pred)
+error_rate=1-accuracy
+
+Display results
+print("Confusion Matrix:")
+print(cm)
+print("Accuracy:",accuracy)
+print("Precision:",precision)
+print("Recall:",recall)
+print("Error Rate:",error_rate)
+
+#Plot Confusion matrix
+plt.figure(figsize=(6,5))
+sns.heatmap(cm,annot=True,fmt='d',cmap='Blues',xticklabels=['Not Purchased','purchased'],yticklabels=['Not Purchased','purchased'])
+plt.xlabel('Predicted')
+plt.ylabel('True')
+plt.title('Confusion Matrix')
+plt.show()
